@@ -10,3 +10,5 @@ Personal Herdr customizations are tracked in `~/repos/herdr-config`.
 - Active custom layout: `layouts/repo-grouped.json` (cloned from `main`), pointing to `mods/sheet-side-repos/`.
 - `mods/sheet-side-repos/repo-picker.js`: `+` next to Spaces opens a searchable dialog over `~/repos` (preventing duplicate repo spaces, with Browse folder and Plain space fallbacks).
 - `mods/sheet-side-repos/worktree-picker.js`: Hovering a top-level Git repo space reveals a `git-branch` button that opens a unified dialog to filter/jump to existing worktrees (no duplicates) or create a new worktree by typing a branch name.
+- Space rows always show the git branch (including `main`/`master` and worktrees). Open/draft PR/MR replaces the branch with `#N` / `!N`; click opens the Remote panel. Dirty mark sits between the color mark and the name.
+- `mods/remote-status/`: light right-stack panel (CI counts, review decision, open in browser) via `gh` / `glab`. Missing tools are prompted, never installed. Opened from the PR/MR badge (no Files/Changes tab clone yet).
