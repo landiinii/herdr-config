@@ -1,11 +1,12 @@
 // Workspace spaces adapted from Herdr's shipped spaces mod. Worktrees sit under their checkout,
-// grouped by machine when more than one is known. After a space's name, the repo
-// its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
-// switch, right-click for its menu, drag to reorder.
+// grouped by machine when more than one is known. After a space's name: repo when unusual,
+// always the branch (or open/draft PR/MR number), ahead/behind. Dirty mark sits before the name.
+// Agent state lives in the agents list, not here. Click to switch, right-click for its menu, drag to reorder.
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions } from "herdr";
+import { fetchPrLight, prActive, prLabel, prTone } from "./remote.js";
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 // `ps`: panes(), read once by the caller (each read copies every pane).
@@ -46,6 +47,7 @@ const repoName = (common) => {
 // Changes made outside Herdr (an editor's save, a commit in another app): looked
 // for this often, in repos the list shows, while the window is in front.
 const FALLBACK = 60000;
+const PR_FALLBACK = 90000;
 // Places looked at together (two git runs each). All at once, a few hundred spaces
 // run out of the app's open files (256 when started from the Dock on macOS) or
 // past a machine core's 16 running execs, and those spaces wait for FALLBACK.
@@ -106,10 +108,12 @@ export async function coreMachines() {
 export class SpaceList {
   constructor(cx, persist) {
     this.persist = persist;
-    this.git = {}; // location key -> { name, branch, ahead, behind, repo, linked }, null: not a repo
+    this.git = {}; // location key -> { name, branch, ahead, behind, repo, linked, dirty, pr }, null: not a repo
     this.checked = {}; // location key -> when it was last looked at
+    this.prChecked = {}; // location key -> when PR was last looked at
     this.unsure = new Set(); // locations git couldn't answer for (a machine away)
     this.pending = new Set(); // locations to look at next
+    this.prPending = new Set();
     this.busy = {}; // pane -> an agent working or a program in front of its shell
     this.ready = {}; // machine -> its layout was readable at the last look
     this.at = {}; // space -> its location key at the last look
@@ -147,6 +151,8 @@ export class SpaceList {
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, panes(), ms);
     if (due.size) this.refreshGit(due, cx);
+    const prDue = this.prDue(now, sp, panes());
+    if (prDue.size) this.refreshPr(prDue, cx);
     if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now, ms)) cx.notify();
   }
 
@@ -163,6 +169,7 @@ export class SpaceList {
     for (const k of Object.keys(this.git)) if (!keys.has(k)) {
       delete this.git[k];
       delete this.checked[k];
+      delete this.prChecked[k];
       this.unsure.delete(k);
     }
     const repos = new Set(Object.values(this.git).filter(Boolean).map((g) => g.repo));
@@ -290,13 +297,12 @@ export class SpaceList {
     });
   }
 
-  // One place's git: branch, ahead/behind, its repo.
+  // One place's git: branch, ahead/behind, dirty, its repo.
   async check(key, cx) {
     const [on, cwd] = JSON.parse(key);
     this.checked[key] = Date.now();
     this.unsure.delete(key);
     try {
-      // Ref-only reads avoid scanning the worktree or waking its index watch.
       // Two reads: a folder name may itself contain a newline.
       const [r, common] = await both(
         exec("git", ["rev-parse", "--path-format=absolute", "--show-toplevel"], { cwd, on }),
@@ -316,16 +322,81 @@ export class SpaceList {
         exec("git", ["symbolic-ref", "-q", "HEAD"], { cwd, on }),
         exec("git", ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], { cwd, on }),
       );
+      const dirtyRun = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain"], { cwd, on });
       const name = repoName(repo);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
-      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git` };
+      const prev = this.git[key];
+      const info = {
+        name,
+        branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)",
+        ahead,
+        behind,
+        dirty: dirtyRun.code === 0 && dirtyRun.stdout.trim() !== "",
+        pr: prev?.pr ?? null,
+        tool: prev?.tool ?? null,
+        repo: JSON.stringify([on, repo]),
+        linked: repo !== `${top}/.git`,
+      };
       this.git[key] = info;
       if (!on) this.watch(repo, cx);
+      this.prPending.add(key);
+      this.refreshPr([key], cx);
     } catch {
       // Couldn't ask (the machine is away): keep what it showed, look again later.
       this.git[key] ??= null;
       this.unsure.add(key);
     }
+  }
+
+  prDue(now, sp, ps) {
+    const { locations } = spaceLocations(sp, ps);
+    const due = new Set();
+    if (!window()?.active) return due;
+    for (let i = 0; i < sp.length; i++) {
+      const key = locations[i].key;
+      if (!this.git[key] || !locations[i].cwd) continue;
+      if (this.folded.has(locations[i].machine)) continue;
+      if (now - (this.prChecked[key] ?? 0) > PR_FALLBACK) due.add(key);
+    }
+    return due;
+  }
+
+  refreshPr(keys, cx) {
+    for (const k of keys) this.prPending.add(k);
+    if (this.refreshingPr) return;
+    this.refreshingPr = true;
+    cx.spawn(async (cx) => {
+      while (this.prPending.size) {
+        const batch = [...this.prPending];
+        this.prPending.clear();
+        let next = 0;
+        await Promise.all(Array.from({ length: Math.min(AT_ONCE, batch.length) }, async () => {
+          while (next < batch.length) await this.checkPr(batch[next++], cx);
+        }));
+      }
+      this.refreshingPr = false;
+      cx.notify();
+    });
+  }
+
+  async checkPr(key, _cx) {
+    if (!this.git[key]) return;
+    const [on, cwd] = JSON.parse(key);
+    this.prChecked[key] = Date.now();
+    try {
+      const { pr, tool } = await fetchPrLight(cwd, on);
+      if (!this.git[key]) return;
+      this.git[key] = { ...this.git[key], pr, tool };
+    } catch {
+      this.prChecked[key] = Date.now() - PR_FALLBACK + 15000;
+    }
+  }
+
+  openRemote(w) {
+    run("space.select", { id: w.id });
+    setShared("remote-status.space", w.id);
+    run("layout.select", { stack: "panel-body", child: "remote-status" });
+    run("layout.show", { id: "panel" });
   }
 
   watch(repo, cx) {
@@ -505,22 +576,22 @@ export class SpaceList {
     });
   }
 
-  // Only what's unusual, after the name: "herdr \u00b7 spike \u21912 \u21931". The repo or
-  // branch goes when the name already says it (a worktree is named after its branch),
-  // and master/main go: nearly every space is on one. When the row is full, it
-  // and the name both start from their text's width and give way in proportion.
-  gitTail(g, tree, name, t) {
+  // After the name: repo (when unusual) · branch always, or PR/MR number when open/draft.
+  // Ahead/behind stay. When the row is full, the label and name give way in proportion.
+  gitTail(g, tree, name, t, w) {
     const raw = g.branch ?? "detached";
     const fullName = name.toLowerCase();
     const emoji = EMOJI.exec(name)?.[0];
-    const label = emoji ? name.slice(emoji.length).trim().toLowerCase() : fullName;
+    const spaceLabel = emoji ? name.slice(emoji.length).trim().toLowerCase() : fullName;
     const same = (a) => {
       const text = a.toLowerCase();
-      return text === fullName || text === label;
+      return text === fullName || text === spaceLabel;
     };
-    const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
     const repo = tree || same(g.name) ? "" : g.name;
-    const where = [repo, branch].filter(Boolean).join(" \u00b7 ");
+    const pr = prActive(g.pr) ? g.pr : null;
+    const label = pr ? prLabel(pr) : raw;
+    const tip = pr ? `${raw} · ${label}` : [repo, raw].filter(Boolean).join(" \u00b7 ");
+    const where = [repo && !pr ? repo : null, label].filter(Boolean).join(" \u00b7 ");
     return h_flex()
       .flex_auto()
       .min_w(where ? SIDE_MIN : 0)
@@ -529,7 +600,28 @@ export class SpaceList {
       .items_center()
       .text_size(11.5)
       .text_color(t.dim)
-      .when(Boolean(where), (el) => el.child(div().min_w(0).max_w(110).truncate().tooltip(where).child(where)))
+      .when(Boolean(where), (el) => el.child(
+        h_flex()
+          .id(pr ? `space-pr-${w.id}` : `space-branch-${w.id}`)
+          .min_w(0)
+          .max_w(110)
+          .gap(4)
+          .items_center()
+          .tooltip(tip)
+          .when(Boolean(pr), (row) => row
+            .text_color(prTone(t, pr))
+            .cursor_pointer()
+            .hover((s) => s.text_color(t.foreground))
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+            .on_click((_e, cx) => {
+              cx.stop_propagation();
+              this.openRemote(w);
+            })
+            .child(svg("mods/workspace-chrome/git-compare.svg").size(11).flex_none())
+            .child(div().min_w(0).truncate().child(where)))
+          .when(!pr, (row) => row.child(div().min_w(0).truncate().child(where))),
+      ))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().flex_none().child(`\u2193${g.behind}`)));
   }
@@ -595,8 +687,9 @@ export class SpaceList {
           .when(!tree && letters, el => el.child(letterMark(w.name, fill, 18, 10.5)))
           .when(!tree && !letters, el => el.child(h_flex().w(15).flex_none().items_center().justify_center()
             .child(emoji ? div().text_size(13).child(emoji) : div().size(9).rounded(3).bg(fill))))
+          .when(Boolean(g?.dirty), el => el.child(div().size(7).rounded(4).flex_none().bg(t.blocked).tooltip("Uncommitted changes")))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(on ? t.foreground : t.muted).child(emoji && !tree ? w.name.slice(emoji.length).trimStart() : w.name))
-          .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
+          .child(g ? this.gitTail(g, tree, w.name, t, w) : div().flex_1())
           .when(showWorktreeBtn, (el) => el.child(
             h_flex()
               .id(`space-wt-${w.id}`)

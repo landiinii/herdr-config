@@ -376,6 +376,16 @@
                               "bare": true
                             }
                           }
+                        },
+                        {
+                          "id": "remote-status",
+                          "type": "block",
+                          "content": {
+                            "mod": "remote-status",
+                            "props": {
+                              "bare": true
+                            }
+                          }
                         }
                       ],
                       "active": "files"
