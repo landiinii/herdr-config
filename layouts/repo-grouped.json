@@ -295,7 +295,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "sheet-tabs"
+            "mod": "sheet-tabs-repos"
           },
           "size": {
             "px": 46
@@ -451,5 +451,5 @@
     12,
     16
   ],
-  "preview": "mods/sheet-tabs/preview.svg"
+  "preview": "mods/sheet-tabs-repos/preview.svg"
 }

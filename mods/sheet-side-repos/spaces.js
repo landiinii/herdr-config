@@ -1,6 +1,6 @@
 // Workspace spaces adapted from Herdr's shipped spaces mod. Worktrees sit under their checkout,
 // grouped by machine when more than one is known. After a space's name: repo when unusual,
-// always the branch (or open/draft PR/MR number), ahead/behind. Dirty mark sits before the name.
+// always the branch (or open/draft PR/MR number), dirty *, ahead/behind.
 // Agent state lives in the agents list, not here. Click to switch, right-click for its menu, drag to reorder.
 
 import { div, svg } from "gpui-kit";
@@ -394,7 +394,6 @@ export class SpaceList {
 
   openRemote(w) {
     run("space.select", { id: w.id });
-    setShared("remote-status.space", w.id);
     run("layout.select", { stack: "panel-body", child: "remote-status" });
     run("layout.show", { id: "panel" });
   }
@@ -622,6 +621,7 @@ export class SpaceList {
             .child(div().min_w(0).truncate().child(where)))
           .when(!pr, (row) => row.child(div().min_w(0).truncate().child(where))),
       ))
+      .when(Boolean(g.dirty), (el) => el.child(div().flex_none().text_color(t.blocked).tooltip("Uncommitted changes").child("*")))
       .when(g.ahead > 0, (el) => el.child(div().flex_none().child(`\u2191${g.ahead}`)))
       .when(g.behind > 0, (el) => el.child(div().flex_none().child(`\u2193${g.behind}`)));
   }
@@ -687,7 +687,6 @@ export class SpaceList {
           .when(!tree && letters, el => el.child(letterMark(w.name, fill, 18, 10.5)))
           .when(!tree && !letters, el => el.child(h_flex().w(15).flex_none().items_center().justify_center()
             .child(emoji ? div().text_size(13).child(emoji) : div().size(9).rounded(3).bg(fill))))
-          .when(Boolean(g?.dirty), el => el.child(div().size(7).rounded(4).flex_none().bg(t.blocked).tooltip("Uncommitted changes")))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(on ? t.foreground : t.muted).child(emoji && !tree ? w.name.slice(emoji.length).trimStart() : w.name))
           .child(g ? this.gitTail(g, tree, w.name, t, w) : div().flex_1())
           .when(showWorktreeBtn, (el) => el.child(

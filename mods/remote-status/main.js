@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
-import { checking, exec, panes, props, run, shared, spaces, theme, window } from "herdr";
+import { checking, exec, panes, props, run, spaces, theme, window } from "herdr";
 
 function hostKind(url) {
   if (!url) return null;
@@ -109,8 +109,7 @@ export default class RemoteStatus extends View {
   }
 
   focusSpace() {
-    const wanted = shared("remote-status.space");
-    return spaces().find((s) => s.id === wanted) ?? spaces().find((s) => s.active) ?? null;
+    return spaces().find((s) => s.active) ?? null;
   }
 
   contextKey(space, cwd) {
@@ -137,6 +136,12 @@ export default class RemoteStatus extends View {
     const gen = ++this.gen;
     this.loading = true;
     this.error = null;
+    this.pr = null;
+    this.review = null;
+    this.ci = rollupCounts([]);
+    this.missing = null;
+    this.branch = null;
+    this.host = null;
     cx.spawn(async (cx) => {
       try {
         const branchRun = await exec("git", ["symbolic-ref", "-q", "--short", "HEAD"], { cwd, on: this.on });
