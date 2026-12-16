@@ -371,7 +371,7 @@
                           "id": "changes",
                           "type": "block",
                           "content": {
-                            "mod": "changes",
+                            "mod": "changes-repos",
                             "props": {
                               "bare": true
                             }
@@ -451,5 +451,6 @@
     12,
     16
   ],
-  "preview": "mods/sheet-tabs-repos/preview.svg"
+  "preview": "mods/sheet-tabs-repos/preview.svg",
+  "link_handlers": ["term-links"]
 }

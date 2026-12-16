@@ -428,9 +428,19 @@ export class SpaceList {
     openOverlay({
       mod: "sheet-side-repos",
       kind: "dialog",
-      width: 460,
-      height: 380,
+      width: 520,
+      height: 560,
       props: { menu: "worktree-picker", space: w.id },
+    });
+  }
+
+  closeWorktree(w) {
+    openOverlay({
+      mod: "sheet-side-repos",
+      kind: "dialog",
+      width: 420,
+      height: 260,
+      props: { menu: "close-worktree", space: w.id },
     });
   }
 
@@ -631,6 +641,7 @@ export class SpaceList {
     const emoji = EMOJI.exec(w.name)?.[0];
     const letters = lettersOn();
     const showWorktreeBtn = Boolean(g) && !tree && this.hovered === w.id && this.pressed === null;
+    const showCloseBtn = Boolean(tree) && this.hovered === w.id && this.pressed === null;
     return v_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -708,6 +719,26 @@ export class SpaceList {
                 this.worktreePicker(w);
               })
               .child(svg("mods/workspace-chrome/git-branch.svg").size(13).flex_none()),
+          ))
+          .when(showCloseBtn, (el) => el.child(
+            h_flex()
+              .id(`space-close-${w.id}`)
+              .size(22)
+              .flex_none()
+              .items_center()
+              .justify_center()
+              .rounded(5)
+              .text_color(t.dim)
+              .hover((s) => s.bg(t.raised).text_color(t.foreground))
+              .cursor_pointer()
+              .tooltip("Close worktree")
+              .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+              .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+              .on_click((_e, cx) => {
+                cx.stop_propagation();
+                this.closeWorktree(w);
+              })
+              .child(svg("mods/workspace-chrome/x.svg").size(12).flex_none()),
           )),
       );
   }
