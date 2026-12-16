@@ -1,0 +1,23 @@
+{
+  "programs": {
+    "antigravity": {
+      "run": ["agy", "--dangerously-skip-permissions"]
+    },
+    "cursor": {
+      "run": ["cursor-agent", "--always-approve"]
+    },
+    "codex": {
+      "run": [
+        "codex",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "--dangerously-bypass-hook-trust"
+      ]
+    },
+    "opencode": {
+      "run": ["opencode", "--auto"]
+    },
+    "gemini": {
+      "run": ["gemini", "--approval-mode", "yolo"]
+    }
+  }
+}

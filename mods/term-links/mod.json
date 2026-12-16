@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "link_handlers": [
+    {
+      "kind": "file",
+      "pattern": "(?i)\\.(png|jpe?g|gif|webp|svg|heic|bmp|ico|md|markdown|txt|json|jsonc|ya?ml|toml|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|kts|swift|css|scss|html|vue|svelte|sh|bash|zsh|sql|csv|xml)$"
+    }
+  ]
+}

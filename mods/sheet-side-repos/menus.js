@@ -115,18 +115,25 @@ export class SidebarMenu {
       closeOverlay(props().overlay);
       run(name, { id });
     } });
-    const worktree = (label, action) => ({ label, icon: "git-branch", action: () => {
+    const worktreePicker = () => {
       closeOverlay(props().overlay);
-      openOverlay({ mod: "worktree", kind: "dialog",
-        ...(action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }),
-        props: { space: id, action } });
-    } });
+      openOverlay({
+        mod: "sheet-side-repos",
+        kind: "dialog",
+        width: 520,
+        height: 560,
+        props: { menu: "worktree-picker", space: id },
+      });
+    };
     return [
       command("Rename", "square-pen", "space.rename"),
-      ...(this.git ? [worktree("New worktree", "new"), worktree("Open worktree", "open")] : []),
-      ...(this.git === "linked" ? [worktree("Remove worktree", "remove")] : []),
+      ...(this.git && this.git !== "linked"
+        ? [{ label: "New / open worktree", icon: "git-branch", action: worktreePicker }]
+        : []),
       { label: "Color", icon: "circle-check", action: () => { this.colors = !this.colors; this.colorAt = -1; } },
-      { ...command("Close", "x", "space.close"), separated: true },
+      ...(this.git === "linked"
+        ? []
+        : [{ ...command("Close", "x", "space.close"), separated: true }]),
     ];
   }
 

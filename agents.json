@@ -1,0 +1,12 @@
+{
+  "preferenceOrder": [
+    "antigravity",
+    "cursor",
+    "codex",
+    "opencode",
+    "gemini"
+  ],
+  "promptFlags": {
+    "antigravity": ["-i"]
+  }
+}
