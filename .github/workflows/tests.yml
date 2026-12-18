@@ -1,0 +1,32 @@
+name: tests
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Herdr
+        run: |
+          curl -fsSL https://releases.herdr.dev/app/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install display and Vulkan software driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb mesa-vulkan-drivers
+      - name: Start Herdr
+        run: |
+          xvfb-run -a -s "-screen 0 1920x1080x24" herdr-app > "$RUNNER_TEMP/herdr.log" 2>&1 &
+          for i in $(seq 1 60); do
+            herdr-app status >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/herdr.log"
+          exit 1
+      - name: Apply config
+        run: ./apply.sh
+      - name: Run tests
+        run: ./tests/run.sh
