@@ -16,7 +16,7 @@ jobs:
       - name: Install display and Vulkan software driver
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb mesa-vulkan-drivers
+          sudo apt-get install -y xvfb mesa-vulkan-drivers libxkbcommon-x11-0
       - name: Start Herdr
         run: |
           xvfb-run -a -s "-screen 0 1920x1080x24" herdr-app > "$RUNNER_TEMP/herdr.log" 2>&1 &
